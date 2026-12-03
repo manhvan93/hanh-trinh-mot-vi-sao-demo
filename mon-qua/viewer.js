@@ -2,7 +2,7 @@
 
 const nonceLength = 12;
 const tagLength = 16;
-const release = '9507e34c03cacc2932ccd1efc14a7b1a2f9f0abe6682cf482b42cf4c98884afd';
+const release = '88a24b935807b80fd3c0d3c3974583cd580cc93ea54e3aaf78a74dcdca25c214';
 const encoder = new TextEncoder();
 const packetMagic = encoder.encode('BDAYGZ2\0');
 const legacyContext = encoder.encode('hanh-trinh-mot-vi-sao/html/v1');
@@ -35,7 +35,7 @@ async function waitForBirthday() {
   if (new URLSearchParams(location.search).get('birthday') !== '1' || Date.now() >= birthdayAt) return;
   const countdown = document.getElementById('countdown');
   countdown.hidden = false;
-  message.textContent = 'Món quà sẽ mở vào 00:00 ngày 07/12, giờ Việt Nam.';
+  message.textContent = 'Món quà sẽ mở vào 00:00 ngày 07/12.';
   await new Promise(resolve => {
     const update = () => {
       const remaining = Math.max(0, Math.ceil((birthdayAt - Date.now()) / 1000));
