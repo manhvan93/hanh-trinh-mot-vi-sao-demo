@@ -2,7 +2,11 @@
 
 const nonceLength = 12;
 const tagLength = 16;
-const contentContext = new TextEncoder().encode('hanh-trinh-mot-vi-sao/html/v1');
+const release = 'edc067bcc5397327849794620e36159c9dbd2d2580a4e73245e12d8828804956';
+const encoder = new TextEncoder();
+const packetMagic = encoder.encode('BDAYGZ2\0');
+const legacyContext = encoder.encode('hanh-trinh-mot-vi-sao/html/v1');
+const gzipContext = encoder.encode('hanh-trinh-mot-vi-sao/html-gzip/v2');
 const framePolicy = [
   "default-src 'none'",
   "script-src 'unsafe-inline'",
@@ -17,8 +21,43 @@ const framePolicy = [
 const messages = {
   missing: 'Hãy mở liên kết đầy đủ từ mã QR để xem món quà.',
   unsupported: 'Hãy mở liên kết bằng trình duyệt hỗ trợ HTTPS.',
+  unsupportedCompression: 'Hãy cập nhật trình duyệt để mở món quà.',
+  loading: 'Đang tải món quà…',
+  preparing: 'Đang chuẩn bị phát…',
   failed: 'Chưa mở được món quà. Hãy quét lại mã QR hoặc kiểm tra kết nối.'
 };
+
+const message = document.getElementById('message');
+
+async function readPayload(response) {
+  const length = Number(response.headers.get('Content-Length'));
+  const encoding = response.headers.get('Content-Encoding');
+  if (!response.body || !Number.isSafeInteger(length) || length <= 0 || (encoding && encoding !== 'identity')) {
+    return new Uint8Array(await response.arrayBuffer());
+  }
+
+  const payload = new Uint8Array(length);
+  const reader = response.body.getReader();
+  let offset = 0;
+  let reported = 0;
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      payload.set(value, offset);
+      offset += value.byteLength;
+      const percent = Math.floor(offset * 100 / length);
+      if (percent >= reported + 10 && percent < 100) {
+        message.textContent = `Đang tải món quà… ${percent}%`;
+        reported = percent;
+      }
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  if (offset !== length) throw new Error('Incomplete payload');
+  return payload;
+}
 
 async function openGift() {
   const fragment = location.hash;
@@ -27,25 +66,33 @@ async function openGift() {
   if (!match) return 'missing';
   if (!window.isSecureContext || !crypto.subtle) return 'unsupported';
 
+  message.textContent = messages.loading;
   const base64 = match[1].replace(/-/g, '+').replace(/_/g, '/');
   const rawKey = Uint8Array.from(atob(base64 + '='), character => character.charCodeAt(0));
   const key = await crypto.subtle.importKey('raw', rawKey, 'AES-GCM', false, ['decrypt']);
   rawKey.fill(0);
-  const response = await fetch('./payload.bin', {
+  const response = await fetch(`./payload.bin?v=${release}`, {
     credentials: 'omit',
     redirect: 'error',
-    cache: 'no-store'
+    cache: 'force-cache'
   });
   if (!response.ok) throw new Error('Payload unavailable');
-  const payload = new Uint8Array(await response.arrayBuffer());
-  if (payload.byteLength <= nonceLength + tagLength) throw new Error('Invalid payload');
+  const payload = await readPayload(response);
+  const compressed = packetMagic.every((byte, index) => payload[index] === byte);
+  const offset = compressed ? packetMagic.length : 0;
+  if (payload.byteLength <= offset + nonceLength + tagLength) throw new Error('Invalid payload');
+  if (compressed && typeof DecompressionStream !== 'function') return 'unsupportedCompression';
+  message.textContent = messages.preparing;
   const decrypted = await crypto.subtle.decrypt({
     name: 'AES-GCM',
-    iv: payload.subarray(0, nonceLength),
-    additionalData: contentContext
-  }, key, payload.subarray(nonceLength));
+    iv: payload.subarray(offset, offset + nonceLength),
+    additionalData: compressed ? gzipContext : legacyContext
+  }, key, payload.subarray(offset + nonceLength));
+  const plain = compressed
+    ? await new Response(new Blob([decrypted]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
+    : decrypted;
 
-  const documentText = new TextDecoder('utf-8', { fatal: true }).decode(decrypted);
+  const documentText = new TextDecoder('utf-8', { fatal: true }).decode(plain);
   const head = /^\s*<!doctype html>\s*<html(?:\s+[^>]*?)?>\s*<head(?:\s+[^>]*?)?>/i;
   if (!head.test(documentText)) throw new Error('Invalid document');
   const frame = document.createElement('iframe');
@@ -59,8 +106,6 @@ async function openGift() {
   document.body.replaceChildren(frame);
   return null;
 }
-
-const message = document.getElementById('message');
 
 function showGift() {
   if (!message.isConnected) return;
