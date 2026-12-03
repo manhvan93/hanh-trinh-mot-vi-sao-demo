@@ -9,19 +9,39 @@
   <link rel="icon" href="data:,">
   <title>Hành trình của một vì sao</title>
   <style>
-    html, body { margin: 0; height: 100%; background: #080b20; color: #fff0d1; }
+    html, body { margin: 0; min-height: 100%; background: #080b20; color: #fff0d1; }
     body { display: grid; place-items: center; font: 1rem/1.65 system-ui, sans-serif; }
     main { width: min(28rem, 80vw); text-align: center; }
     h1 { margin: 0; font-size: clamp(1.6rem, 5vw, 2.6rem); line-height: 1.2; }
     p { margin: 1rem 0 0; color: #d5cbeb; }
     iframe { position: fixed; inset: 0; width: 100%; height: 100%; border: 0; background: #080b20; }
+    body { min-height:100svh; background:radial-gradient(ellipse at 18% 20%,#24315c 0,transparent 55%),radial-gradient(ellipse at 85% 75%,#402448 0,transparent 55%),#080b20; }
+    h1 { font-family:Georgia,serif; font-weight:400; }
+    #countdown[hidden] { display:none; }
+    #countdown { margin-top:2.5rem; }
+    .timer { display:grid; grid-template-columns:repeat(4,1fr); gap:.6rem; margin:1.5rem 0; }
+    .timer span { display:block; font-size:.75rem; color:#c9c1df; }
+    .timer strong { display:block; font:clamp(1.6rem,7vw,2.6rem) Georgia,serif; color:#ffdda0; }
+    .timer div { padding:.8rem .2rem; border-top:1px solid #d9bb8055; border-bottom:1px solid #d9bb8055; }
+    .date { letter-spacing:.17em; font-size:.85rem; color:#ffdda0; }
   </style>
-  <script src="./viewer.js?v=9507e34c03cacc2932ccd1efc14a7b1a2f9f0abe6682cf482b42cf4c98884afd" defer></script>
+  <script src="./viewer.js?v=9507e34c03cacc2932ccd1efc14a7b1a2f9f0abe6682cf482b42cf4c98884afd-birthday-countdown" defer></script>
 </head>
 <body>
   <main id="status">
     <h1>Hành trình của một vì sao</h1>
     <p id="message" role="status">Đang mở món quà…</p>
+    <section id="countdown" hidden aria-label="Đếm ngược đến sinh nhật">
+      <div class="date">07.12.2026</div>
+      <div class="timer" role="timer" aria-label="Thời gian còn lại">
+        <div><strong id="days">00</strong><span>ngày</span></div>
+        <div><strong id="hours">00</strong><span>giờ</span></div>
+        <div><strong id="minutes">00</strong><span>phút</span></div>
+        <div><strong id="seconds">00</strong><span>giây</span></div>
+      </div>
+      <p>Một món quà đang chờ em vào ngày sinh nhật.</p>
+      <p>Mong thế giới luôn dịu dàng với em.</p>
+    </section>
     <noscript><p>Hãy bật JavaScript trong trình duyệt để mở món quà.</p></noscript>
   </main>
 </body>

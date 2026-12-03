@@ -28,6 +28,29 @@ const messages = {
 };
 
 const message = document.getElementById('message');
+const birthdayAt = Date.parse('2026-12-07T00:00:00+07:00');
+let opening = false;
+
+async function waitForBirthday() {
+  if (Date.now() >= birthdayAt) return;
+  const countdown = document.getElementById('countdown');
+  countdown.hidden = false;
+  message.textContent = 'Món quà sẽ mở vào 00:00 ngày 07/12, giờ Việt Nam.';
+  await new Promise(resolve => {
+    const update = () => {
+      const remaining = Math.max(0, Math.ceil((birthdayAt - Date.now()) / 1000));
+      const values = [Math.floor(remaining / 86400), Math.floor(remaining / 3600) % 24,
+        Math.floor(remaining / 60) % 60, remaining % 60];
+      ['days', 'hours', 'minutes', 'seconds'].forEach((id, index) => {
+        document.getElementById(id).textContent = String(values[index]).padStart(2, '0');
+      });
+      if (remaining === 0) { clearInterval(timer); resolve(); }
+    };
+    const timer = setInterval(update, 1000);
+    update();
+  });
+  countdown.hidden = true;
+}
 
 async function readPayload(response) {
   const length = Number(response.headers.get('Content-Length'));
@@ -67,6 +90,8 @@ async function openGift() {
   const match = (fragment || '#k=' + savedKey).match(/^#k=([A-Za-z0-9_-]{43})$/);
   if (!match) return 'missing';
   if (!window.isSecureContext || !crypto.subtle) return 'unsupported';
+  try { localStorage.setItem(storageKey, match[1]); } catch {}
+  await waitForBirthday();
 
   message.textContent = messages.loading;
   const base64 = match[1].replace(/-/g, '+').replace(/_/g, '/');
@@ -116,11 +141,14 @@ async function openGift() {
 }
 
 function showGift() {
-  if (!message.isConnected) return;
+  if (!message.isConnected || opening) return;
+  opening = true;
   openGift().then(result => {
     if (result) message.textContent = messages[result];
   }).catch(() => {
     message.textContent = messages.failed;
+  }).finally(() => {
+    opening = false;
   });
 }
 
