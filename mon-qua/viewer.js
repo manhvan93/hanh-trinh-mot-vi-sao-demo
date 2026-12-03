@@ -2,7 +2,7 @@
 
 const nonceLength = 12;
 const tagLength = 16;
-const release = 'edc067bcc5397327849794620e36159c9dbd2d2580a4e73245e12d8828804956';
+const release = 'db56798c972078a61d202c6a497870a7c79e4c8fd0079b5e9387b62121e61223';
 const encoder = new TextEncoder();
 const packetMagic = encoder.encode('BDAYGZ2\0');
 const legacyContext = encoder.encode('hanh-trinh-mot-vi-sao/html/v1');
@@ -61,8 +61,10 @@ async function readPayload(response) {
 
 async function openGift() {
   const fragment = location.hash;
-  const match = fragment.match(/^#k=([A-Za-z0-9_-]{43})$/);
-  if (fragment) history.replaceState(null, '', location.pathname + location.search);
+  const storageKey = 'birthday-gift-key:' + location.pathname;
+  let savedKey = '';
+  try { savedKey = localStorage.getItem(storageKey) || ''; } catch {}
+  const match = (fragment || '#k=' + savedKey).match(/^#k=([A-Za-z0-9_-]{43})$/);
   if (!match) return 'missing';
   if (!window.isSecureContext || !crypto.subtle) return 'unsupported';
 
@@ -71,13 +73,18 @@ async function openGift() {
   const rawKey = Uint8Array.from(atob(base64 + '='), character => character.charCodeAt(0));
   const key = await crypto.subtle.importKey('raw', rawKey, 'AES-GCM', false, ['decrypt']);
   rawKey.fill(0);
-  const response = await fetch(`./payload.bin?v=${release}`, {
-    credentials: 'omit',
-    redirect: 'error',
-    cache: 'force-cache'
-  });
-  if (!response.ok) throw new Error('Payload unavailable');
-  const payload = await readPayload(response);
+  const parts = [];
+  for (let index = 0; index < 5; index++) {
+    const filename = index === 0 ? 'payload.bin' : 'payload-' + (index + 1) + '.bin';
+    const response = await fetch('./' + filename + '?v=' + release, {
+      credentials: 'omit', redirect: 'error', cache: 'force-cache'
+    });
+    if (!response.ok) throw new Error('Payload unavailable');
+    parts.push(await readPayload(response));
+  }
+  const payload = new Uint8Array(parts.reduce((length, part) => length + part.length, 0));
+  let position = 0;
+  for (const part of parts) { payload.set(part, position); position += part.length; }
   const compressed = packetMagic.every((byte, index) => payload[index] === byte);
   const offset = compressed ? packetMagic.length : 0;
   if (payload.byteLength <= offset + nonceLength + tagLength) throw new Error('Invalid payload');
@@ -95,6 +102,7 @@ async function openGift() {
   const documentText = new TextDecoder('utf-8', { fatal: true }).decode(plain);
   const head = /^\s*<!doctype html>\s*<html(?:\s+[^>]*?)?>\s*<head(?:\s+[^>]*?)?>/i;
   if (!head.test(documentText)) throw new Error('Invalid document');
+  try { localStorage.setItem(storageKey, match[1]); } catch {}
   const frame = document.createElement('iframe');
   frame.title = 'Hành trình của một vì sao';
   frame.setAttribute('sandbox', 'allow-scripts');
