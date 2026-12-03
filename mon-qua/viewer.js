@@ -32,7 +32,7 @@ const birthdayAt = Date.parse('2026-12-07T00:00:00+07:00');
 let opening = false;
 
 async function waitForBirthday() {
-  if (Date.now() >= birthdayAt) return;
+  if (new URLSearchParams(location.search).get('birthday') !== '1' || Date.now() >= birthdayAt) return;
   const countdown = document.getElementById('countdown');
   countdown.hidden = false;
   message.textContent = 'Món quà sẽ mở vào 00:00 ngày 07/12, giờ Việt Nam.';
