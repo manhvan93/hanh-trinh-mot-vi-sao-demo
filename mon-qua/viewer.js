@@ -2,7 +2,7 @@
 
 const nonceLength = 12;
 const tagLength = 16;
-const release = '88a24b935807b80fd3c0d3c3974583cd580cc93ea54e3aaf78a74dcdca25c214';
+const release = '286232bc75433200e63b3b3c6506df3d59c5a5aa4f5392d9e8fbdc4d0bc75b64';
 const encoder = new TextEncoder();
 const packetMagic = encoder.encode('BDAYGZ2\0');
 const legacyContext = encoder.encode('hanh-trinh-mot-vi-sao/html/v1');
