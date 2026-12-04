@@ -52,34 +52,104 @@ async function waitForBirthday() {
   countdown.hidden = true;
 }
 
-async function readPayload(response) {
+async function readPayload(response, onProgress = () => {}) {
   const length = Number(response.headers.get('Content-Length'));
   const encoding = response.headers.get('Content-Encoding');
   if (!response.body || !Number.isSafeInteger(length) || length <= 0 || (encoding && encoding !== 'identity')) {
-    return new Uint8Array(await response.arrayBuffer());
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    onProgress(bytes.length, bytes.length);
+    return bytes;
   }
 
   const payload = new Uint8Array(length);
   const reader = response.body.getReader();
   let offset = 0;
-  let reported = 0;
+  onProgress(0, length);
   try {
     for (;;) {
       const { value, done } = await reader.read();
       if (done) break;
       payload.set(value, offset);
       offset += value.byteLength;
-      const percent = Math.floor(offset * 100 / length);
-      if (percent >= reported + 10 && percent < 100) {
-        message.textContent = `Đang tải món quà… ${percent}%`;
-        reported = percent;
-      }
+      onProgress(offset, length);
     }
   } finally {
     reader.releaseLock();
   }
   if (offset !== length) throw new Error('Incomplete payload');
   return payload;
+}
+
+async function loadPayload() {
+  const partCount = 5;
+  const parts = new Array(partCount);
+  const loaded = new Array(partCount).fill(0);
+  const lengths = new Array(partCount).fill(0);
+  const controller = new AbortController();
+  let cache = null;
+  try { cache = await caches.open('birthday-gift-payload-v1'); } catch {}
+  let next = 0;
+  const updateProgress = (index, bytes, length) => {
+    if (controller.signal.aborted) return;
+    loaded[index] = bytes;
+    lengths[index] = length;
+    const received = loaded.reduce((sum, value) => sum + value, 0);
+    const total = lengths.every(value => value > 0)
+      ? lengths.reduce((sum, value) => sum + value, 0) : 0;
+    message.textContent = total
+      ? `Đang tải món quà… ${Math.floor(received * 100 / total)}%`
+      : `Đang tải món quà… ${(received / 1048576).toFixed(1)} MB`;
+  };
+  const worker = async () => {
+    while (!controller.signal.aborted && next < partCount) {
+      const index = next++;
+      const filename = index === 0 ? 'payload.bin' : 'payload-' + (index + 1) + '.bin';
+      const url = './' + filename + '?v=' + release;
+      let response = null;
+      try { response = await cache?.match(url); } catch {}
+      const cached = Boolean(response?.ok);
+      if (!cached) {
+        response = await fetch(url, {
+          credentials: 'omit', redirect: 'error', cache: 'force-cache',
+          signal: controller.signal
+        });
+      }
+      if (!response.ok) throw new Error('Payload unavailable');
+      const bytes = await readPayload(response, (count, length) => updateProgress(index, count, length));
+      parts[index] = bytes;
+      if (cache && !cached) {
+        try {
+          await cache.put(url, new Response(bytes, {
+            headers: { 'Content-Length': String(bytes.length) }
+          }));
+        } catch {}
+      }
+    }
+  };
+  try {
+    await Promise.all(Array.from({ length: Math.min(3, partCount) }, worker));
+  } catch (error) {
+    controller.abort();
+    throw error;
+  }
+  const payload = new Uint8Array(parts.reduce((length, part) => length + part.length, 0));
+  let position = 0;
+  for (const part of parts) { payload.set(part, position); position += part.length; }
+  return { payload, cache };
+}
+
+async function removeCachedPayloads(cache, matchesVersion) {
+  if (!cache) return;
+  try {
+    const directory = new URL('./', location.href);
+    const requests = await cache.keys();
+    await Promise.all(requests.filter(request => {
+      const url = new URL(request.url);
+      return url.origin === directory.origin && url.pathname.startsWith(directory.pathname)
+        && /\/payload(?:-\d+)?\.bin$/.test(url.pathname)
+        && matchesVersion(url.searchParams.get('v'));
+    }).map(request => cache.delete(request)));
+  } catch {}
 }
 
 async function openGift() {
@@ -98,28 +168,23 @@ async function openGift() {
   const rawKey = Uint8Array.from(atob(base64 + '='), character => character.charCodeAt(0));
   const key = await crypto.subtle.importKey('raw', rawKey, 'AES-GCM', false, ['decrypt']);
   rawKey.fill(0);
-  const parts = [];
-  for (let index = 0; index < 5; index++) {
-    const filename = index === 0 ? 'payload.bin' : 'payload-' + (index + 1) + '.bin';
-    const response = await fetch('./' + filename + '?v=' + release, {
-      credentials: 'omit', redirect: 'error', cache: 'force-cache'
-    });
-    if (!response.ok) throw new Error('Payload unavailable');
-    parts.push(await readPayload(response));
-  }
-  const payload = new Uint8Array(parts.reduce((length, part) => length + part.length, 0));
-  let position = 0;
-  for (const part of parts) { payload.set(part, position); position += part.length; }
+  const { payload, cache } = await loadPayload();
   const compressed = packetMagic.every((byte, index) => payload[index] === byte);
   const offset = compressed ? packetMagic.length : 0;
   if (payload.byteLength <= offset + nonceLength + tagLength) throw new Error('Invalid payload');
   if (compressed && typeof DecompressionStream !== 'function') return 'unsupportedCompression';
   message.textContent = messages.preparing;
-  const decrypted = await crypto.subtle.decrypt({
-    name: 'AES-GCM',
-    iv: payload.subarray(offset, offset + nonceLength),
-    additionalData: compressed ? gzipContext : legacyContext
-  }, key, payload.subarray(offset + nonceLength));
+  let decrypted;
+  try {
+    decrypted = await crypto.subtle.decrypt({
+      name: 'AES-GCM',
+      iv: payload.subarray(offset, offset + nonceLength),
+      additionalData: compressed ? gzipContext : legacyContext
+    }, key, payload.subarray(offset + nonceLength));
+  } catch (error) {
+    await removeCachedPayloads(cache, version => version === release);
+    throw error;
+  }
   const plain = compressed
     ? await new Response(new Blob([decrypted]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
     : decrypted;
@@ -127,6 +192,7 @@ async function openGift() {
   const documentText = new TextDecoder('utf-8', { fatal: true }).decode(plain);
   const head = /^\s*<!doctype html>\s*<html(?:\s+[^>]*?)?>\s*<head(?:\s+[^>]*?)?>/i;
   if (!head.test(documentText)) throw new Error('Invalid document');
+  await removeCachedPayloads(cache, version => version !== release);
   try { localStorage.setItem(storageKey, match[1]); } catch {}
   const frame = document.createElement('iframe');
   frame.title = 'Hành trình của một vì sao';
